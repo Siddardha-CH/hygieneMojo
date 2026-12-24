@@ -11,6 +11,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -26,18 +30,36 @@ final class OsvClient {
     private static final int MAX_BATCH = 1000;
     private static final int MAX_PAGES = 20;
 
+    // a busy osv answers 429 or 5xx, the details of a vulnerability are worth a few more tries
+    private static final int DETAIL_ATTEMPTS = 3;
+    private static final Duration FIRST_WAIT = Duration.ofSeconds(1);
+    private static final Duration MAX_WAIT = Duration.ofSeconds(30);
+
+    interface Sleeper {
+        void sleep(Duration duration) throws InterruptedException;
+    }
+
     private final String baseUrl;
     private final Duration timeout;
     private final HttpClient client;
+    private final Sleeper sleeper;
 
     OsvClient(String baseUrl, int timeoutSeconds) {
+        this(baseUrl, timeoutSeconds, d -> Thread.sleep(d.toMillis()));
+    }
+
+    OsvClient(String baseUrl, int timeoutSeconds, Sleeper sleeper) {
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.timeout = Duration.ofSeconds(timeoutSeconds);
         this.client = HttpClient.newBuilder().connectTimeout(timeout).build();
+        this.sleeper = sleeper;
     }
 
     // malware reports carry no rating, a package that is malicious as a whole needs none
     static final String MALICIOUS = "MALICIOUS";
+
+    // osv confirmed the vulnerability, but its details could not be loaded
+    static final String NOT_LOADED = "severity could not be loaded";
 
     record Package(String name, String version) {}
 
@@ -114,7 +136,7 @@ final class OsvClient {
     private Vuln fetch(String id) throws InterruptedException {
         try {
             Map<String, Object> vuln = JsonReader.parseObject(
-                    get("/v1/vulns/" + URLEncoder.encode(id, StandardCharsets.UTF_8)));
+                    getWithRetries("/v1/vulns/" + URLEncoder.encode(id, StandardCharsets.UTF_8)));
             String cve = list(vuln.get("aliases")).stream()
                     .filter(a -> a instanceof String s && s.startsWith("CVE-"))
                     .map(String.class::cast)
@@ -125,7 +147,48 @@ final class OsvClient {
             return new Vuln(id, cve, summary, severity);
         } catch (IOException | IllegalStateException e) {
             // the vulnerability is confirmed either way, don't lose it over missing details
-            return new Vuln(id, null, "", unrated(id));
+            return new Vuln(id, null, "", id.startsWith("MAL-") ? MALICIOUS : NOT_LOADED);
+        }
+    }
+
+    private String getWithRetries(String path) throws IOException, InterruptedException {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return get(path);
+            } catch (StatusException e) {
+                if (attempt == DETAIL_ATTEMPTS || !(e.status == 429 || e.status >= 500)) throw e;
+                Duration wait = e.retryAfter != null ? e.retryAfter : FIRST_WAIT.multipliedBy(1L << (attempt - 1));
+                // osv asked for a longer pause than a build should sit through
+                if (wait.compareTo(MAX_WAIT) > 0) throw e;
+                sleeper.sleep(wait);
+            }
+        }
+    }
+
+    // retry-after is either seconds or an http date
+    static Duration retryAfter(String header, Instant now) {
+        if (header == null || header.isBlank()) return null;
+        String value = header.strip();
+        try {
+            return Duration.ofSeconds(Math.max(0, Long.parseLong(value)));
+        } catch (NumberFormatException e) {
+            try {
+                Instant at = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+                return at.isAfter(now) ? Duration.between(now, at) : Duration.ZERO;
+            } catch (DateTimeParseException e2) {
+                return null;
+            }
+        }
+    }
+
+    private static final class StatusException extends IOException {
+        private final int status;
+        private final Duration retryAfter;
+
+        StatusException(int status, Duration retryAfter) {
+            super("HTTP " + status);
+            this.status = status;
+            this.retryAfter = retryAfter;
         }
     }
 
@@ -149,7 +212,10 @@ final class OsvClient {
 
     private String send(HttpRequest.Builder request) throws IOException, InterruptedException {
         HttpResponse<String> response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() != 200) throw new IOException("HTTP " + response.statusCode());
+        if (response.statusCode() != 200) {
+            throw new StatusException(response.statusCode(),
+                    retryAfter(response.headers().firstValue("Retry-After").orElse(null), Instant.now()));
+        }
         return response.body();
     }
 
