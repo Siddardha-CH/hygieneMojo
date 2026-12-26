@@ -1,0 +1,1 @@
+`HardcodedSecretValidator` (`HM-SEC-001`) also finds a password in the default value of a setting in code, such as `@Value("${db.password:hunter2}")` (#134). An empty default, a default that reads another setting such as `${db.password:${DB_PASSWORD}}`, and the name of a setting stay unreported.

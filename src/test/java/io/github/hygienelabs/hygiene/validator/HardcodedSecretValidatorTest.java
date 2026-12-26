@@ -442,6 +442,22 @@ class HardcodedSecretValidatorTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
+            "@Value(\"${db.password}\") String password;",
+            "@Value(\"${db.password:}\") String password;",
+            "@Value(\"${db.password:${DB_PASSWORD}}\") String password;",
+            "@Value(\"${db.password:changeme}\") String password;",
+            "@Value(\"${spring.datasource.password:db.password}\") String password;",
+            "@Value(\"${app.token-header:X-Auth-Token}\") String header;",
+            "@Value(\"${jwt.token-validity:86400000}\") long validity;"
+    })
+    void springDefaultThatIsNotASecretIsSkipped(String line) throws Exception {
+        write(root, "src/main/java/A.java", line + "\n");
+
+        assertThat(validator.validate(context(root))).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
             "static final String PASSWORD = \"password\";",
             "static final String SOCKS_PASSWORD = \"java.net.socks.password\";",
             "static final String CLIENT_SECRET = \"client-secret\";",
@@ -461,7 +477,9 @@ class HardcodedSecretValidatorTest {
             "private static final String DB_PASSWORD = \"Tr0ub4dor&3\";",
             "@Login(user = \"sa\", password = \"hunter2hunter2\")",
             "String url = \"jdbc:mysql://db/app?user=sa&password=hunter2hunter2\";",
-            "char quote = '\"'; String token = \"s3cr3t-t0ken-value\";"
+            "char quote = '\"'; String token = \"s3cr3t-t0ken-value\";",
+            "@Value(\"${db.password:hunter2hunter2}\") String password;",
+            "@Value(\"${oauth.client.secret:hunter2hunter2}\") private String clientSecret;"
     })
     void literalCredentialInCodeIsError(String line) throws Exception {
         write(root, "src/main/java/A.java", line + "\n");
