@@ -772,7 +772,13 @@ class HardcodedSecretValidatorTest {
             "application.yml | url: amqp://app:hunter2hunter2@mq.internal",
             ".env | REDIS_URL=redis://:hunter2hunter2@cache.internal:6379",
             "App.java | String url = \"postgres://app:hunter2hunter2@db.internal/shop\";",
-            "app.py | URL = 'https://app:hunter2hunter2@example.com/shop'"
+            "app.py | URL = 'https://app:hunter2hunter2@example.com/shop'",
+            "seed.sql | UPDATE users SET password = 'hunter2hunter2' WHERE id = 1;",
+            "deploy.bat | set DB_PASSWORD=hunter2hunter2",
+            "deploy.cmd | set API_KEY=hunter2hunter2",
+            "Makefile | DB_PASSWORD := hunter2hunter2",
+            "GNUmakefile | DB_PASSWORD ?= hunter2hunter2",
+            "release.mk | API_KEY = hunter2hunter2"
     })
     void otherLanguagesAndSettingsAreScanned(String file, String line) throws Exception {
         write(root, file, line + "\n");
@@ -824,7 +830,15 @@ class HardcodedSecretValidatorTest {
             "app.py | URL = 'redis://app:%(password)s@cache.internal'",
             "ci.sh | URL=https://app:$TOKEN_VALUE@github.com/shop",
             "application.yml | url: https://<user>:<password>@git.internal",
-            ".github/workflows/ci.yml | uses: docker://alpine:3.20.3@sha256:3f9a1c7e5b2d8046af13ce97b5d2086e4a1f3c9b3f9a1c7e5b2d8046af13ce97"
+            ".github/workflows/ci.yml | uses: docker://alpine:3.20.3@sha256:3f9a1c7e5b2d8046af13ce97b5d2086e4a1f3c9b3f9a1c7e5b2d8046af13ce97",
+            "seed.sql | -- password = 'hunter2hunter2'",
+            "deploy.bat | REM set DB_PASSWORD=hunter2hunter2",
+            "deploy.bat | @rem set DB_PASSWORD=hunter2hunter2",
+            "deploy.cmd | :: set DB_PASSWORD=hunter2hunter2",
+            "Makefile | # DB_PASSWORD := hunter2hunter2",
+            "Makefile | DB_PASSWORD ?= $(DB_PASSWORD_FROM_ENV)",
+            "Makefile | DB_PASSWORD := ${DB_PASSWORD}",
+            "seed.sql | INSERT INTO users (id, hash) VALUES ('9f86d081884c7d659a2feaa0c55ad015', 'X7kq9ZpL2mVt8RwB4nYc6HdJ3sQe');"
     })
     void referencesAndMessagesInOtherLanguagesPass(String file, String line) throws Exception {
         write(root, file, line + "\n");
