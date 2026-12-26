@@ -33,6 +33,10 @@ final class SecretPatterns {
     private static final Pattern PEM_BODY = Pattern.compile("[A-Za-z0-9+/=]{40,}");
 
     private static final String TOKEN_ASSIGNMENT = "token assignment";
+    private static final Set<String> SQL_EXTENSIONS = Set.of(".sql");
+    private static final Set<String> BATCH_EXTENSIONS = Set.of(".bat", ".cmd");
+    // REM and :: start a comment in a batch file, @REM too
+    private static final Pattern BATCH_COMMENT = Pattern.compile("(?i)(@?rem(\\s|$)|::)");
     // keys that hold a credential, and how long a value must be to count as one
     // only a password is looked for as the argument of a call, secret("name") is mostly a name
     private static final String PASSWORD_KEYS = "password|passwd|pwd";
@@ -116,7 +120,7 @@ final class SecretPatterns {
         Credential(String label, String keys, int minLength) {
             this(label,
                     // password=x, password: "x"
-                    Pattern.compile("(?i)(" + keys + ")\\s*[:=]\\s*['\"]?((?![<`$])[^\\s'\"{}]{" + minLength + ",})"),
+                    Pattern.compile("(?i)(" + keys + ")\\s*(?:[:?]=|[:=])\\s*['\"]?((?![<`$])[^\\s'\"{}]{" + minLength + ",})"),
                     // in json "password": "x", the whole value. only before a colon, [ "$TOKEN" = "x" ] is a comparison
                     Pattern.compile("(?i)(" + keys + ")['\"]\\s*:\\s*(['\"])([^'\"]*)\\2"),
                     Pattern.compile("(?![<`$])[^\\s'\"{}]{" + minLength + ",}"),
@@ -145,6 +149,10 @@ final class SecretPatterns {
     static boolean isComment(String fileName, String trimmed) {
         // //registry.npmjs.org/:_authToken=x is a setting
         if (trimmed.startsWith("//")) return !fileName.equals(".npmrc");
+        if (trimmed.startsWith("--")) return ValidatorFileUtils.hasExtension(fileName, SQL_EXTENSIONS);
+        if (ValidatorFileUtils.hasExtension(fileName, BATCH_EXTENSIONS) && BATCH_COMMENT.matcher(trimmed).lookingAt()) {
+            return true;
+        }
         return trimmed.startsWith("#") || trimmed.startsWith("*") || trimmed.startsWith("<!--");
     }
 

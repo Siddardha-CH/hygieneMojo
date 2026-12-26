@@ -33,7 +33,8 @@ public final class HardcodedSecretValidator implements HygieneValidator {
             ".java", ".kt", ".kts", ".xml", ".yml", ".yaml", ".properties",
             ".json", ".env", ".config", ".conf", ".ini", ".gradle", ".sh",
             ".tf", ".tfvars", ".toml", ".py", ".js", ".ts", ".go",
-            ".tsx", ".jsx", ".mjs", ".cjs", ".vue", ".groovy", ".ps1", ".scala"
+            ".tsx", ".jsx", ".mjs", ".cjs", ".vue", ".groovy", ".ps1", ".scala",
+            ".sql", ".bat", ".cmd", ".mk"
     );
 
     // ''' starts a text block there too, but not in Java or Kotlin
@@ -66,9 +67,13 @@ public final class HardcodedSecretValidator implements HygieneValidator {
 
         String name = ValidatorFileUtils.fileName(path);
         if (name.startsWith(".env.")) return !ValidatorFileUtils.hasExtension(name, ENV_TEMPLATES);
-        return name.equals(".npmrc") || isDockerfile(name) || name.equals("Jenkinsfile")
+        return name.equals(".npmrc") || isDockerfile(name) || name.equals("Jenkinsfile") || isMakefile(name)
                 || ValidatorFileUtils.hasExtension(name,
                 HygieneConfiguration.merge(DEFAULT_SCANNED_EXTENSIONS, cfg.getAdditionalScannedExtensions()));
+    }
+
+    private static boolean isMakefile(String name) {
+        return name.equals("Makefile") || name.equals("makefile") || name.equals("GNUmakefile");
     }
 
     private static boolean isDockerfile(String name) {
@@ -172,11 +177,11 @@ public final class HardcodedSecretValidator implements HygieneValidator {
         return line.length();
     }
 
-    // lockfiles are full of hashes, and scripts for the browser of embedded data
+    // lockfiles are full of hashes, scripts for the browser of embedded data, and SQL seed files of ids and hashes
     private static boolean hasReadableValues(String name) {
         return !name.endsWith("-lock.json") && !name.equals("npm-shrinkwrap.json")
                 && !ValidatorFileUtils.hasExtension(name, ValidatorFileUtils.SCRIPT_EXTENSIONS)
-                && !name.endsWith(".vue");
+                && !name.endsWith(".vue") && !ValidatorFileUtils.hasExtension(name, Set.of(".sql"));
     }
 
     private static boolean canHoldRandomSecret(String fileName, String line) {
