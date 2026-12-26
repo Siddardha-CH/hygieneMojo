@@ -652,6 +652,44 @@ class HardcodedSecretValidatorTest {
         assertThat(validator.validate(context(root))).extracting(f -> f.ruleId()).doesNotContain("HM-SEC-001");
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '~', value = {
+            "backup.sh | mysql --user app --password hunter2hunter2",
+            "deploy.sh | curl -u app:hunter2hunter2 https://example.org",
+            "deploy.sh | curl -s --user 'app:hunter2hunter2' https://example.org",
+            "login.sh | docker login --username app --password \"hunter2hunter2\" registry.example.org",
+            ".github/workflows/ci.yml | run: mysql --password hunter2hunter2 -e 'select 1'"
+    })
+    void passwordOnTheCommandLineIsFound(String file, String line) throws Exception {
+        write(root, file, line + "\n");
+
+        assertThat(validator.validate(context(root))).singleElement().satisfies(f -> {
+            assertThat(f.ruleId()).isEqualTo("HM-SEC-001");
+            assertThat(f.message()).contains("command line").doesNotContain("hunter2hunter2");
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '~', value = {
+            "backup.sh | mysql --user app --password \"$DB_PASSWORD\"",
+            "backup.sh | mysql --user app --password ${DB_PASSWORD}",
+            "login.sh | docker login --username app --password-stdin < token.txt",
+            "backup.sh | mysql --password --user app",
+            "deploy.sh | curl -u \"$USER:$PASS\" https://example.org",
+            "deploy.sh | curl -u app:$API_PASSWORD https://example.org",
+            "deploy.sh | curl -u app: https://example.org",
+            "run.sh | docker run -u app:appgroup image",
+            "deploy.bat | mysql --user app --password %DB_PASSWORD%",
+            "deploy.cmd | curl -u app:!API_PASSWORD! https://example.org",
+            "deploy.cmd | curl -u %USER%:%PASS% https://example.org",
+            "backup.sh | mysql --password changeme"
+    })
+    void passwordReadFromSomewhereElseOnTheCommandLineIsSkipped(String file, String line) throws Exception {
+        write(root, file, line + "\n");
+
+        assertThat(validator.validate(context(root))).extracting(f -> f.ruleId()).doesNotContain("HM-SEC-001");
+    }
+
     @Test
     void valuesProducedAtRunTimeAreNotSecrets() throws Exception {
         write(root, "deploy.sh", String.join("\n",

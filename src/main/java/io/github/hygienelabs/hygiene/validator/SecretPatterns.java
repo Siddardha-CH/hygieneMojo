@@ -103,6 +103,15 @@ final class SecretPatterns {
     // so http://localhost:8080/@scope/name has no password
     private static final Pattern URL_PASSWORD = Pattern.compile("://[^\\s/?#:@\"']*+:([^\\s/?#@\"']++)@(?!sha\\d+:)");
 
+    // a password on the command line: mysql --password x. --password "$DB_PASSWORD", %DB_PASSWORD% in a
+    // batch file and --password-stdin are fine
+    private static final Pattern OPTION_PASSWORD = Pattern.compile(
+            "(?i)(?:^|\\s)--?(?:password|passwd)\\s+(['\"]?)((?![-<`$%!])[^\\s'\"]{6,})\\1(?=\\s|$)");
+    // curl -u user:x. only after curl, docker run -u app:group names a group
+    private static final Pattern CURL_USER = Pattern.compile(
+            "\\bcurl\\b.*?\\s(?:-u|--user)\\s+(['\"]?)[^\\s:'\"$%!]+:((?![<`$%!])[^\\s'\"]{6,})\\1(?=\\s|$)");
+    private static final String COMMAND_LINE = "password on the command line";
+
     private record Token(String label, List<String> hints, Pattern pattern) {
 
         Token(String label, List<String> hints, String regex) {
@@ -190,7 +199,20 @@ final class SecretPatterns {
                 if (isQuotedSecret(templates, c, quoted.group(3))) return c.label();
             }
         }
-        return matchUrlPassword(templates, line);
+        String url = matchUrlPassword(templates, line);
+        return url != null ? url : matchCommandLine(templates, line);
+    }
+
+    private static String matchCommandLine(boolean templates, String line) {
+        Credential password = CREDENTIALS.get(0);
+        for (Pattern option : List.of(OPTION_PASSWORD, CURL_USER)) {
+            Matcher matcher = option.matcher(line);
+            while (matcher.find()) {
+                String value = matcher.group(2);
+                if (!isPlaceholder(value) && !madeAtRunTime(templates, password, value)) return COMMAND_LINE;
+            }
+        }
+        return null;
     }
 
     private static String matchUrlPassword(boolean templates, String text) {

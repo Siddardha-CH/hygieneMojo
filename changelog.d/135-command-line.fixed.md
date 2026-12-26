@@ -1,0 +1,1 @@
+`HardcodedSecretValidator` (`HM-SEC-001`) also finds a password on the command line, such as `mysql --password hunter2` or `curl -u app:hunter2` (#135). A value read from a variable, such as `--password "$DB_PASSWORD"`, and `--password-stdin` stay unreported. `-u` is only read after `curl`, because `docker run -u app:group` names a group.
