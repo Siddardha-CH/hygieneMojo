@@ -1,0 +1,1 @@
+`HardcodedSecretValidator` (`HM-SEC-001`) also finds a password given as a key and a value in a call, such as `Map.of("password", "hunter2")` or `props.put("client_secret", "...")` (#134). An empty value, a variable, the name of a setting, a label and a list of words such as `Set.of("password", "token")` stay unreported.
