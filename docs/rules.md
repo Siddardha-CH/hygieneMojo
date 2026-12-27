@@ -39,6 +39,7 @@ Every finding has a rule ID that never changes. Each rule has a page with an exa
 | [`HM-GOV-001`](rules/HM-GOV-001.md) | FileExistenceValidator | WARNING | a README exists in the project root |
 | [`HM-GOV-002`](rules/HM-GOV-002.md) | FileExistenceValidator | WARNING | a LICENSE exists in the project root |
 | [`HM-GOV-003`](rules/HM-GOV-003.md) | GitignoreValidator | WARNING / INFO | `.gitignore` exists and covers build output, IDE files, `.env`, keys |
+| [`HM-GOV-006`](rules/HM-GOV-006.md) | ReadmeVersionValidator | WARNING | the README does not show an older version of the project than the newest release tag |
 
 ## AI agent and MCP security
 
@@ -61,7 +62,7 @@ How often each rule was right in seven well-known projects is in [How accurate t
 - **Symbolic links are not followed.** Git stores only the link. A file behind it is checked where it really is, if that is part of the project.
 - **Test code is treated differently.** `src/test` is skipped by the secret, sensitive-file, console-output and TODO checks, because fixtures legitimately contain fake credentials, test certificates and debug output. The secret check also skips the test files of JavaScript, Go and Python (`*.test.ts`, `__tests__`, `*_test.go`, `test_*.py`).
 - **Secret detection has two passes.** Regex patterns catch known credential shapes and fail the build. Values that slip past the regexes are checked for Shannon entropy and reported as WARNING, because entropy is probabilistic. Values that are placeholders (`${DB_PASS}`, `changeme`, `System.getenv(...)`), comments, character-set constants, npm lockfiles, checksums and pinned commits or image digests are ignored.
-- **In code, only string literals count as secrets.** `password = request.getParameter("p")` is fine, `password = "hunter2"` is not. A literal that only names a setting, such as `PASSWORD = "db.password"`, is ignored too. PowerShell scripts and Jenkinsfiles count as code. Config files, shell scripts, Dockerfiles and `.mvn` are checked for any value. In minified and bundled scripts only provider tokens are recognized. In JSON files and scripts, a word with a capital at the start is taken for a label, such as `"password": "Passwort"` in a translation file.
+- **In code, only string literals count as secrets.** `password = request.getParameter("p")` is fine, `password = "hunter2"` is not. A literal that only names a setting, such as `PASSWORD = "db.password"`, is ignored too. PowerShell scripts, Jenkinsfiles and SQL files count as code. Config files, shell scripts, batch files, Makefiles, Dockerfiles and `.mvn` are checked for any value. In minified and bundled scripts only provider tokens are recognized. In JSON files and scripts, a word with a capital at the start is taken for a label, such as `"password": "Passwort"` in a translation file.
 - **Git decides what is ignored.** A `.env` that is already committed is reported even when `.gitignore` lists it, because `.gitignore` has no effect on tracked files. Without git, the root `.gitignore` is read directly.
 - **Duplicate and plugin-version checks read your actual `pom.xml`.** Maven's effective model already hides both problems, so these checks look at what you wrote.
 

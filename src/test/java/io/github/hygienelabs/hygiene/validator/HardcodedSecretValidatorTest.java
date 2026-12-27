@@ -71,6 +71,30 @@ class HardcodedSecretValidatorTest {
     }
 
     @Test
+    void passphraseIsErrorInEveryFormat() throws Exception {
+        write(root, "src/main/resources/application.yml", "ssh:\n  passphrase: hunter2hunter2\n");
+        write(root, "src/main/java/Keys.java", "class Keys {\n    String keyPassphrase = \"hunter2hunter2\";\n}\n");
+        write(root, "src/main/java/Signer.java",
+                "class Signer {\n    void sign(Gpg gpg) {\n        gpg.setPassphrase(\"hunter2hunter2\");\n    }\n}\n");
+
+        assertThat(validator.validate(context(root))).hasSize(3).allSatisfy(f -> {
+            assertThat(f.ruleId()).isEqualTo("HM-SEC-001");
+            assertThat(f.message()).doesNotContain("hunter2hunter2");
+        });
+    }
+
+    @Test
+    void passphraseReferenceAndNameAreSkipped() throws Exception {
+        write(root, "src/main/resources/application.yml", "ssh:\n  passphrase: ${SSH_PASSPHRASE}\n");
+        write(root, "src/main/java/Keys.java",
+                "class Keys {\n    static final String PASSPHRASE = \"ssh.passphrase\";\n}\n");
+        write(root, ".github/workflows/release.yml",
+                "with:\n  server-password: MAVEN_PASSWORD\n  gpg-passphrase: MAVEN_GPG_PASSPHRASE\n");
+
+        assertThat(validator.validate(context(root))).isEmpty();
+    }
+
+    @Test
     void wordsThatContainPassAreSkipped() throws Exception {
         write(root, "src/main/resources/application.properties",
                 "proxy.bypass=internal-hosts-only\ncompass=north-north-east\npass-through=enabled-always\ntests.pass=true\n");
@@ -442,6 +466,26 @@ class HardcodedSecretValidatorTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
+            "@Value(\"${db.password}\") String password;",
+            "@Value(\"${db.password:}\") String password;",
+            "@Value(\"${db.password:${DB_PASSWORD}}\") String password;",
+            "@Value(\"${db.password:changeme}\") String password;",
+            "@Value(\"${spring.datasource.password:db.password}\") String password;",
+            "@Value(\"${app.token-header:X-Auth-Token}\") String header;",
+            "@Value(\"${jwt.token-validity:86400000}\") long validity;",
+            "@Value(\"${auth.token:Authorization}\") String header;",
+            "@Value(\"${db.password:Change Me}\") String password;",
+            "String command = \"run ${DB_PASSWORD:?missing-value}\";",
+            "String command = \"run ${DB_PASSWORD:+--password}\";"
+    })
+    void springDefaultThatIsNotASecretIsSkipped(String line) throws Exception {
+        write(root, "src/main/java/A.java", line + "\n");
+
+        assertThat(validator.validate(context(root))).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
             "static final String PASSWORD = \"password\";",
             "static final String SOCKS_PASSWORD = \"java.net.socks.password\";",
             "static final String CLIENT_SECRET = \"client-secret\";",
@@ -461,13 +505,57 @@ class HardcodedSecretValidatorTest {
             "private static final String DB_PASSWORD = \"Tr0ub4dor&3\";",
             "@Login(user = \"sa\", password = \"hunter2hunter2\")",
             "String url = \"jdbc:mysql://db/app?user=sa&password=hunter2hunter2\";",
-            "char quote = '\"'; String token = \"s3cr3t-t0ken-value\";"
+            "char quote = '\"'; String token = \"s3cr3t-t0ken-value\";",
+            "@Value(\"${db.password:hunter2hunter2}\") String password;",
+            "@Value(\"${oauth.client.secret:hunter2hunter2}\") private String clientSecret;"
     })
     void literalCredentialInCodeIsError(String line) throws Exception {
         write(root, "src/main/java/A.java", line + "\n");
 
         assertThat(validator.validate(context(root))).singleElement()
                 .satisfies(f -> assertThat(f.ruleId()).isEqualTo("HM-SEC-001"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "Map<String, String> props = Map.of(\"password\", \"hunter2hunter2\");",
+            "Map.of(\"user\", \"sa\", \"db.password\", \"hunter2hunter2\")",
+            "props.put(\"client_secret\", \"hunter2hunter2\");",
+            "headers.add(\"token\", \"s3cr3t-t0ken-value\");",
+            "Map.of(\"user\", user.name(), \"password\", \"hunter2hunter2\")",
+            "Map.entry(\"password\", \"hunter2hunter2\")",
+            "container.addEnv(\"OPENSEARCH_INITIAL_ADMIN_PASSWORD\", \"hunter2hunter2\");"
+    })
+    void credentialPassedAsKeyAndValueIsError(String line) throws Exception {
+        write(root, "src/main/java/A.java", line + "\n");
+
+        assertThat(validator.validate(context(root))).singleElement()
+                .satisfies(f -> assertThat(f.ruleId()).isEqualTo("HM-SEC-001"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "String password = System.getProperty(\"password\", \"\");",
+            "log.info(\"password\", \"is missing\");",
+            "Map.of(\"password\", password)",
+            "Map.of(\"password\", \"${DB_PASSWORD}\")",
+            "Map.of(\"password\", \"changeme\")",
+            "Map.of(\"password\", \"db.password\")",
+            "Set<String> masked = Set.of(\"password\", \"token\", \"authorization\", \"credentials\");",
+            "\".netrc\", \"_netrc\", \".pypirc\", \".git-credentials\", \".pgpass\", \".htpasswd\", \"kubeconfig\"",
+            "Set.of(\"pgpass\", \"htpasswd\", \"auth-token\", \"refresh_token\")",
+            "messages.put(\"password\", \"Passwort\");",
+            "map.put(\"password\", \"hunter2hunter2\" + suffix);",
+            "Ssl ssl = getSsl(null, \"password\", \"classpath:test.jks\");",
+            "this(\"client-keystore.p12\", \"password\", \"client-truststore.p12\", \"password\");",
+            "table.addColumn(\"password\", \"VARCHAR(255)\");",
+            "List.of(\"username\", \"password\", \"oauth2\");",
+            "Map.of(\"field\", \"password\", \"hunter2hunter2\", \"x\")"
+    })
+    void keyAndValueThatAreNotASecretAreSkipped(String line) throws Exception {
+        write(root, "src/main/java/A.java", line + "\n");
+
+        assertThat(validator.validate(context(root))).extracting(f -> f.ruleId()).doesNotContain("HM-SEC-001");
     }
 
     @ParameterizedTest
@@ -616,6 +704,34 @@ class HardcodedSecretValidatorTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '~', value = {
+            "Dockerfile | ENV DB_PASSWORD hunter2hunter2",
+            "Dockerfile.dev | env API_KEY \"hunter2hunter2\"",
+            "docker/api.Dockerfile | ENV  SPRING_DATASOURCE_PASSWORD  hunter2hunter2"
+    })
+    void oldEnvFormInADockerfileIsFound(String file, String line) throws Exception {
+        write(root, file, line + "\n");
+
+        assertThat(validator.validate(context(root))).singleElement()
+                .satisfies(f -> assertThat(f.ruleId()).isEqualTo("HM-SEC-001"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '~', value = {
+            "Dockerfile | ENV DB_PASSWORD $DB_PASSWORD",
+            "Dockerfile | ENV DB_PASSWORD ${DB_PASSWORD}",
+            "Dockerfile | ENV DB_PASSWORD_FILE /run/secrets/db_password",
+            "Dockerfile | # ENV DB_PASSWORD hunter2hunter2",
+            "Dockerfile | RUN echo password hunter2hunter2 > /dev/null",
+            "deploy.sh | ENV DB_PASSWORD hunter2hunter2"
+    })
+    void oldEnvFormIsOnlyReadInDockerfiles(String file, String line) throws Exception {
+        write(root, file, line + "\n");
+
+        assertThat(validator.validate(context(root))).extracting(f -> f.ruleId()).doesNotContain("HM-SEC-001");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '~', value = {
             "application.properties | db.password=Pa$$w0rd123",
             "settings.json | {\"password\": \"S3$cretValue99\"}",
             "Db.java | String password = \"Pa$$w0rd123\";",
@@ -647,6 +763,47 @@ class HardcodedSecretValidatorTest {
             "package.json | {\"scripts\": {\"db\": \"DB_PASSWORD=dev$USER node db.js\"}}"
     })
     void dollarThatReadsAVariableOrStartsAHashIsNotASecret(String file, String line) throws Exception {
+        write(root, file, line + "\n");
+
+        assertThat(validator.validate(context(root))).extracting(f -> f.ruleId()).doesNotContain("HM-SEC-001");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '~', value = {
+            "backup.sh | mysql --user app --password hunter2hunter2",
+            "deploy.sh | curl -u app:hunter2hunter2 https://example.org",
+            "deploy.sh | curl -s --user 'app:hunter2hunter2' https://example.org",
+            "login.sh | docker login --username app --password \"hunter2hunter2\" registry.example.org",
+            ".github/workflows/ci.yml | run: mysql --password hunter2hunter2 -e 'select 1'"
+    })
+    void passwordOnTheCommandLineIsFound(String file, String line) throws Exception {
+        write(root, file, line + "\n");
+
+        assertThat(validator.validate(context(root))).singleElement().satisfies(f -> {
+            assertThat(f.ruleId()).isEqualTo("HM-SEC-001");
+            assertThat(f.message()).contains("command line").doesNotContain("hunter2hunter2");
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '~', value = {
+            "backup.sh | mysql --user app --password \"$DB_PASSWORD\"",
+            "backup.sh | mysql --user app --password ${DB_PASSWORD}",
+            "login.sh | docker login --username app --password-stdin < token.txt",
+            "backup.sh | mysql --password --user app",
+            "deploy.sh | curl -u \"$USER:$PASS\" https://example.org",
+            "deploy.sh | curl -u app:$API_PASSWORD https://example.org",
+            "deploy.sh | curl -u app: https://example.org",
+            "run.sh | docker run -u app:appgroup image",
+            "deploy.bat | mysql --user app --password %DB_PASSWORD%",
+            "deploy.cmd | curl -u app:!API_PASSWORD! https://example.org",
+            "deploy.cmd | curl -u %USER%:%PASS% https://example.org",
+            "backup.sh | mysql --password changeme",
+            "backup.sh | echo \"  --password PASSWORD  the password of the user\"",
+            "deploy.sh | curl -u user:password https://example.org",
+            "deploy.sh | curl -fsSO https://example.org/a.tar && docker run -u app:appgroup image"
+    })
+    void passwordReadFromSomewhereElseOnTheCommandLineIsSkipped(String file, String line) throws Exception {
         write(root, file, line + "\n");
 
         assertThat(validator.validate(context(root))).extracting(f -> f.ruleId()).doesNotContain("HM-SEC-001");
@@ -772,7 +929,14 @@ class HardcodedSecretValidatorTest {
             "application.yml | url: amqp://app:hunter2hunter2@mq.internal",
             ".env | REDIS_URL=redis://:hunter2hunter2@cache.internal:6379",
             "App.java | String url = \"postgres://app:hunter2hunter2@db.internal/shop\";",
-            "app.py | URL = 'https://app:hunter2hunter2@example.com/shop'"
+            "app.py | URL = 'https://app:hunter2hunter2@example.com/shop'",
+            "seed.sql | UPDATE users SET password = 'hunter2hunter2' WHERE id = 1;",
+            "deploy.bat | set DB_PASSWORD=hunter2hunter2",
+            "deploy.cmd | set API_KEY=hunter2hunter2",
+            "deploy.cmd | curl https://%REPO_USER%:hunter2hunter2@repo.internal",
+            "Makefile | DB_PASSWORD := hunter2hunter2",
+            "GNUmakefile | DB_PASSWORD ?= hunter2hunter2",
+            "release.mk | API_KEY = hunter2hunter2"
     })
     void otherLanguagesAndSettingsAreScanned(String file, String line) throws Exception {
         write(root, file, line + "\n");
@@ -824,7 +988,20 @@ class HardcodedSecretValidatorTest {
             "app.py | URL = 'redis://app:%(password)s@cache.internal'",
             "ci.sh | URL=https://app:$TOKEN_VALUE@github.com/shop",
             "application.yml | url: https://<user>:<password>@git.internal",
-            ".github/workflows/ci.yml | uses: docker://alpine:3.20.3@sha256:3f9a1c7e5b2d8046af13ce97b5d2086e4a1f3c9b3f9a1c7e5b2d8046af13ce97"
+            ".github/workflows/ci.yml | uses: docker://alpine:3.20.3@sha256:3f9a1c7e5b2d8046af13ce97b5d2086e4a1f3c9b3f9a1c7e5b2d8046af13ce97",
+            "seed.sql | -- password = 'hunter2hunter2'",
+            "deploy.bat | REM set DB_PASSWORD=hunter2hunter2",
+            "deploy.bat | @rem set DB_PASSWORD=hunter2hunter2",
+            "deploy.cmd | :: set DB_PASSWORD=hunter2hunter2",
+            "deploy.bat | set DB_PASSWORD=%CI_DB_PASSWORD%",
+            "deploy.bat | set \"DB_PASSWORD=%CI_DB_PASSWORD:~0,16%\"",
+            "deploy.cmd | set DB_PASSWORD=!CI_DB_PASSWORD!",
+            "deploy.cmd | mvn deploy -Drepo.password=%REPO_PASSWORD%",
+            "Makefile | update-token: build-image ## needs TOKEN=x",
+            "Makefile | # DB_PASSWORD := hunter2hunter2",
+            "Makefile | DB_PASSWORD ?= $(DB_PASSWORD_FROM_ENV)",
+            "Makefile | DB_PASSWORD := ${DB_PASSWORD}",
+            "seed.sql | INSERT INTO users (id, hash) VALUES ('9f86d081884c7d659a2feaa0c55ad015', 'X7kq9ZpL2mVt8RwB4nYc6HdJ3sQe');"
     })
     void referencesAndMessagesInOtherLanguagesPass(String file, String line) throws Exception {
         write(root, file, line + "\n");
@@ -844,9 +1021,11 @@ class HardcodedSecretValidatorTest {
     @ValueSource(strings = {
             "schema.sql | SELECT u.id FROM users u JOIN login l ON u.password = l.password_hash;",
             "Makefile | reset-password: docker-compose-up",
-            "deploy.bat | set /p PASSWORD=Please enter the password:"
+            "deploy.bat | set /p PASSWORD=Please enter the password:",
+            "deploy.cmd | @SET /P DB_PASSWORD=Password for the database: ",
+            "build.mk | change-password: check-password-policy"
     })
-    void sqlMakefilesAndBatchFilesAreNotScannedYet(String row) throws Exception {
+    void sqlComparisonsMakeTargetsAndBatchPromptsAreSkipped(String row) throws Exception {
         String[] parts = row.split(" \\| ", 2);
         write(root, parts[0], parts[1] + "\n");
 

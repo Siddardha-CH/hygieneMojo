@@ -34,7 +34,8 @@ class RulePagesTest {
     private static final Set<String> NOT_RUN = Set.of(
             "HM-BLD-002",                             // a large file
             "HM-LIC-001", "HM-LIC-002", "HM-LIC-003", // poms of dependencies in the local repository
-            "HM-VLN-001", "HM-VLN-002");              // an answer of OSV.dev
+            "HM-VLN-001", "HM-VLN-002",               // an answer of OSV.dev
+            "HM-GOV-006");                            // a release tag in git
 
     // `path`, on `main`: and then the content, as a code block or as HTML when it has characters that
     // would be a finding in the page itself

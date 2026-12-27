@@ -139,7 +139,7 @@ class HygieneMojoTest {
                 .extracting(v -> v.getClass().getSimpleName())
                 .contains("DuplicateDependencyValidator", "PluginVersionPinningValidator",
                         "ConventionalCommitValidator", "HardcodedSecretValidator")
-                .hasSize(21)
+                .hasSize(22)
                 .doesNotHaveDuplicates();
     }
 
@@ -288,7 +288,8 @@ class HygieneMojoTest {
                         "HardcodedSecretValidator", "SensitiveFileValidator", "LargeFileValidator",
                         "MergeConflictValidator", "TodoCommentValidator", "SystemOutValidator",
                         "ConventionalCommitValidator", "SbomExistenceValidator", "CommitHistoryValidator",
-                        "MigrationValidator", "HiddenCharacterValidator", "AgentConfigValidator");
+                        "MigrationValidator", "HiddenCharacterValidator", "AgentConfigValidator",
+                        "ReadmeVersionValidator");
     }
 
     @Test

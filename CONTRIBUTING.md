@@ -73,6 +73,22 @@ cd ../some-other-project
 mvn io.github.hygienelabs:hygiene-maven-plugin:0.8.0:check
 ```
 
+### Running a single test
+
+Running `./mvnw verify` executes every unit test and integration build. To run only one unit test or one integration build while working on a rule:
+
+```bash
+# one test class, or one test
+./mvnw test -Dtest=GitignoreValidatorTest
+./mvnw test -Dtest=HardcodedSecretValidatorTest#passwordAssignmentIsError
+
+# one integration build
+./mvnw verify -DskipTests -Djacoco.skip=true -Dinvoker.test=dirty-project
+./mvnw verify -DskipTests -Djacoco.skip=true -Dinvoker.test=custom-rule,custom-rule-project
+```
+
+`-Djacoco.skip=true` avoids failing the coverage check when unit tests are skipped, and `custom-rule-project` needs `custom-rule` first so its jar is installed before the project runs. Each integration build writes its log to `target/it/<project>/build.log`.
+
 ### Fuzzing
 
 The code that reads files of other people also gets random input, with [Jazzer](https://github.com/CodeIntelligenceTesting/jazzer). The workflow **Fuzzing** does this on `main`, so you only need it when you change a parser or one of the tests in `src/fuzz`. Jazzer searches with one test at a time:

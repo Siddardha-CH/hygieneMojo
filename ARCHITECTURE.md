@@ -161,7 +161,7 @@ io.github.hygienelabs.hygiene
 └── validator
     ├── HygieneValidator            the validator contract
     ├── ValidationScope             ROOT_ONLY or PER_MODULE
-    ├── *Validator                  one class per policy concern (21)
+    ├── *Validator                  one class per policy concern (22)
     ├── ValidatorFileUtils          directory skipping, file reading, relative paths
     ├── RepositoryFiles             the files that are, or would be, committed
     ├── PomModels                   access to the raw (pre-inheritance) pom
@@ -257,6 +257,7 @@ Each validator handles exactly one policy concern and returns an immutable list 
 | `HM-GOV-003` | GitignoreValidator | root | `.gitignore` | WARNING / INFO |
 | `HM-GOV-004` | SbomExistenceValidator (missing, opt-in) | root | `target/` | WARNING |
 | `HM-GOV-005` | SbomExistenceValidator (empty, opt-in) | root | `target/` | WARNING |
+| `HM-GOV-006` | ReadmeVersionValidator | root | `README.md` + `git tag` | WARNING |
 | `HM-DEP-001` | SnapshotDependencyValidator | module | effective + raw model | ERROR / WARNING |
 | `HM-DEP-002` | DependencyVersionPinningValidator (ranges, `LATEST`, `RELEASE`) | module | effective + raw model | ERROR / WARNING |
 | `HM-DEP-003` | DependencyVersionPinningValidator (test scope) | module | effective model | WARNING |
@@ -441,7 +442,7 @@ In a reactor build the mojo runs once per module. Repository-wide checks scan th
 
 Each validator therefore declares a `ValidationScope`:
 
-* `ROOT_ONLY`: runs only where `MavenProject.isExecutionRoot()` is true. These are the file existence, `.gitignore`, secret, sensitive-file, large-file, merge-conflict, `System.out`, TODO, hidden character, AI agent, commit, history, migration and SBOM validators.
+* `ROOT_ONLY`: runs only where `MavenProject.isExecutionRoot()` is true. These are the file existence, `.gitignore`, secret, sensitive-file, large-file, merge-conflict, `System.out`, TODO, hidden character, AI agent, commit, history, migration, SBOM and README version validators.
 * `PER_MODULE`: runs in every module. These are the model checks: SNAPSHOTs, version ranges, test scope, duplicates, plugin versions, Java version, licenses and vulnerabilities.
 
 ```text

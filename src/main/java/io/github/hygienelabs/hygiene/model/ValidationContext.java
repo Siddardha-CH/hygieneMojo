@@ -61,6 +61,11 @@ public final class ValidationContext {
                 && p.getVersion().equals(version));
     }
 
+    // every project of the current build, empty outside a reactor
+    public List<MavenProject> getReactorProjects() {
+        return reactorProjects;
+    }
+
     public boolean isOffline() {
         return offline;
     }

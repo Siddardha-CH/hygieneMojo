@@ -1,0 +1,1 @@
+`HardcodedSecretValidator` (`HM-SEC-001`) also finds a password set with the old form `ENV NAME value` in a Dockerfile, such as `ENV DB_PASSWORD hunter2` (#135). Before, only `ENV NAME=value` was read. A reference such as `ENV DB_PASSWORD $DB_PASSWORD` stays unreported, and other files are not read this way.

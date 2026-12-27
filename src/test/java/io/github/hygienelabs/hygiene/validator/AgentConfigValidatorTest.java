@@ -82,6 +82,25 @@ class AgentConfigValidatorTest {
         });
     }
 
+    @Test
+    void shellWrappedAndContainerRunServersAreChecked() throws Exception {
+        write(root, ".mcp.json", """
+                {"mcpServers": {
+                    "shell": {"command": "sh", "args": ["-c", "npx -y @acme/mcp"]},
+                    "container": {"command": "docker", "args": ["container", "run", "acme/mcp"]},
+                    "pinnedShell": {"command": "bash", "args": ["-lc", "npx -y @acme/mcp@1.2.3"]},
+                    "pinnedContainer": {"command": "docker",
+                        "args": ["container", "run", "acme/mcp:1.2.3"]}
+                }}""");
+
+        assertThat(run()).hasSize(2).allSatisfy(f -> {
+            assertThat(f.severity()).isEqualTo(Severity.WARNING);
+            assertThat(f.ruleId()).isEqualTo("HM-AI-001");
+        }).extracting(Finding::message)
+                .anySatisfy(m -> assertThat(m).contains("shell"))
+                .anySatisfy(m -> assertThat(m).contains("container"));
+    }
+
     // the secret scan also reads json, a credential it finds there is reported once, by HM-SEC-001
     @ParameterizedTest
     @ValueSource(strings = {
