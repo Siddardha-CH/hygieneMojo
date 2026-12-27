@@ -99,6 +99,9 @@ final class SecretPatterns {
     // how much of the code in front of a literal is looked at. bundled scripts have lines of 700,000 characters
     private static final int MAX_BEFORE = 100;
 
+    // @Value("${db.password:x}"), the part after the colon is used when the setting is missing
+    private static final Pattern SPRING_DEFAULT = Pattern.compile("\\$\\{([^}:]+):([^}]*)}");
+
     // scheme://user:password@host, the user can be empty: redis://:password@host. a / ends the host,
     // so http://localhost:8080/@scope/name has no password
     private static final Pattern URL_PASSWORD = Pattern.compile("://[^\\s/?#:@\"']*+:([^\\s/?#@\"']++)@(?!sha\\d+:)");
@@ -244,8 +247,23 @@ final class SecretPatterns {
                     return c.label();
                 }
             }
-            String match = matchInsideLiteral(templates, literal.content());
+            String match = matchSpringDefault(templates, literal.content());
+            if (match == null) match = matchInsideLiteral(templates, literal.content());
             if (match != null) return match;
+        }
+        return null;
+    }
+
+    private static String matchSpringDefault(boolean templates, String content) {
+        Matcher matcher = SPRING_DEFAULT.matcher(content);
+        while (matcher.find()) {
+            String value = matcher.group(2);
+            // in a shell command ${NAME:?text} and ${NAME:+x} have no default
+            if (value.startsWith("?") || value.startsWith("+")
+                    || looksLikeName(value) || PROSE.matcher(value).matches()) continue;
+            String match = matchAssignment(templates, matcher.group(1) + "=" + value);
+            // ${auth.token:Authorization} is the name of a header
+            if (match != null && !(match.equals(TOKEN_ASSIGNMENT) && WORDS.matcher(value).matches())) return match;
         }
         return null;
     }
